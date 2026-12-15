@@ -2,6 +2,7 @@
 #SBATCH --exclusive
 #SBATCH -t 5:00
 #SBATCH -o %x-%j.out
+module load cpe/26.03
 module load rocm
 module load craype-accel-amd-gfx90a
 module -t list
