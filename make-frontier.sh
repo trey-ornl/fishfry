@@ -1,6 +1,5 @@
 #!/bin/bash
-module load cpe/23.12
-module load rocm/5.7.1
+module load rocm
 module load craype-accel-amd-gfx90a
 module list
 set -x

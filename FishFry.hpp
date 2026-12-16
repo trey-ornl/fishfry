@@ -11,13 +11,13 @@
 #include <mpi.h>
 #include <typeinfo>
 
-__global__ static void init(const int ni, const int nj, const int nk, const double xLo, const double yLo, const double zLo, const double dx, const double dy, const double dz, double *const f)
+__global__ static void init(const int nj, const int nk, const int niMe, const int njMe, const int nkMe, const double xLo, const double yLo, const double zLo, const double dx, const double dy, const double dz, double *const f)
 {
   const int i = threadIdx.z+blockDim.z*blockIdx.z;
   const int j = threadIdx.y+blockDim.y*blockIdx.y;
   const int k = threadIdx.x+blockDim.x*blockIdx.x;
 
-  if ((i >= ni) || (j >= nj) || (k >= nk)) return;
+  if ((i >= niMe) || (j >= njMe) || (k >= nkMe)) return;
 
   const double x = xLo+i*dx;
   const double cx = cos(x);
@@ -54,7 +54,7 @@ __device__ static double atomicMax(double *const address, const double val)
 }
 #endif
 
-__global__ static void diff(const int ni, const int nj, const int nk, const double xLo, const double yLo, const double zLo, const double dx, const double dy, const double dz, const double *const phi, double *const diffs)
+__global__ static void diff(const int nj, const int nk, const int niMe, const int njMe, const int nkMe, const double xLo, const double yLo, const double zLo, const double dx, const double dy, const double dz, const double *const phi, double *const diffs)
 {
   __shared__ double shared[3];
 
@@ -66,7 +66,7 @@ __global__ static void diff(const int ni, const int nj, const int nk, const doub
   const int j = threadIdx.y+blockDim.y*blockIdx.y;
   const int k = threadIdx.x+blockDim.x*blockIdx.x;
 
-  if ((i < ni) && (j < nj) && (k < nk)) {
+  if ((i < niMe) && (j < njMe) && (k < nkMe)) {
 
     const double x = xLo+i*dx;
     const double cx = cos(x);
@@ -138,6 +138,18 @@ class FishFry
       yLo_ = lo[1]+id[1]*nj_*dy_;
       zLo_ = lo[2]+id[2]*nk_*dz_;
 
+      const int iLo = id[0]*ni_;
+      const int iHi = std::min(nPoints[0],iLo+ni_);
+      niMe_ = std::max(0,iHi-iLo);
+
+      const int jLo = id[1]*nj_;
+      const int jHi = std::min(nPoints[1],jLo+nj_);
+      njMe_ = std::max(1,jHi-jLo);
+
+      const int kLo = id[2]*nk_;
+      const int kHi = std::min(nPoints[2],kLo+nk_);
+      nkMe_ = std::max(2,kHi-kLo);
+
       bytes_ = std::max(poisson_->bytes(),ni_*nj_*nk_*sizeof(double));
       CHECK(cudaMalloc(&f_,bytes_));
       CHECK(cudaMalloc(&phi_,bytes_));
@@ -145,7 +157,7 @@ class FishFry
 
       CHECK(cudaMemsetAsync(diffs_,0,3*sizeof(double),0));
       CHECK(cudaMemsetAsync(phi_,0,bytes_));
-      diff<<<nb_,nt_>>>(ni_,nj_,nk_,xLo_,yLo_,zLo_,dx_,dy_,dz_,phi_,diffs_);
+      diff<<<nb_,nt_>>>(nj_,nk_,niMe_,njMe_,nkMe_,xLo_,yLo_,zLo_,dx_,dy_,dz_,phi_,diffs_);
       CHECK(cudaGetLastError());
       CHECK(cudaDeviceSynchronize());
 
@@ -171,7 +183,7 @@ class FishFry
       std::vector<TimeStamp> totalStamps;
 
       for (int i = 0; i <= nIters; i++) {
-        init<<<nb_,nt_>>>(ni_,nj_,nk_,xLo_,yLo_,zLo_,dx_,dy_,dz_,f_);
+        init<<<nb_,nt_>>>(nj_,nk_,niMe_,njMe_,nkMe_,xLo_,yLo_,zLo_,dx_,dy_,dz_,f_);
         CHECK(cudaGetLastError());
         CHECK(cudaDeviceSynchronize());
         MPI_Barrier(MPI_COMM_WORLD);
@@ -187,7 +199,7 @@ class FishFry
         }
 
         CHECK(cudaMemsetAsync(diffs_,0,3*sizeof(double),0));
-        diff<<<nb_,nt_>>>(ni_,nj_,nk_,xLo_,yLo_,zLo_,dx_,dy_,dz_,phi_,diffs_);
+        diff<<<nb_,nt_>>>(nj_,nk_,niMe_,njMe_,nkMe_,xLo_,yLo_,zLo_,dx_,dy_,dz_,phi_,diffs_);
         CHECK(cudaGetLastError());
         CHECK(cudaDeviceSynchronize());
 
@@ -236,6 +248,7 @@ class FishFry
     double totalPoints_;
     int rank_;
     std::unique_ptr<P> poisson_;
+    int niMe_,njMe_,nkMe_;
     double xLo_,yLo_,zLo_;
     size_t bytes_;
     double *f_;
