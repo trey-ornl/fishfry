@@ -47,6 +47,8 @@ class ParisSlab {
     long bytes_;
     MPI_Comm commStack_;
     int countStack_;
+    cufftHandle c2r2_;
+    double divN_;
     int np_;
     int npTask_;
     int nq_;
@@ -55,4 +57,5 @@ class ParisSlab {
     int nsTask_;
     int nTasksP_;
     int nTasksQ_;
+    cufftHandle r2c2_;
 };

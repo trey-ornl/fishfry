@@ -11,6 +11,7 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   bytes_(0),
   commStack_(MPI_COMM_NULL),
   countStack_(0),
+  divN_(0),
   np_(0),
   npTask_(0),
   nq_(0),
@@ -72,12 +73,22 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   const int sHi = std::min(nsStack,sLo+nsTask_);
   nsMe_ = std::max(0,sHi-sLo);
 
+  divN_ = 1.0/(double(np_)*double(nq_));
+  int nr[2] = {np_,nq_};
+  CHECK(cufftPlanMany(&r2c2_,2,nr,0,0,0,0,0,0,CUFFT_D2Z,nsMe_));
+  CHECK(cufftPlanMany(&c2r2_,2,nr,0,0,0,0,0,0,CUFFT_Z2D,nsMe_));
+  const int nh = nq_/2+1;
+  const long nsphTask = long(nsTask_)*long(np_)*long(2*nh);
+  nMaxTask = std::max(nMaxTask,nsphTask);
+
   assert(nMaxTask <= long(INT_MAX));
   bytes_ = nMaxTask*sizeof(double);
 }
 
 ParisSlab::~ParisSlab()
 {
+  CHECK(cufftDestroy(c2r2_));
+  CHECK(cufftDestroy(r2c2_));
   MPI_Comm_free(&commStack_);
 
   nTasksQ_ = 0;
@@ -88,6 +99,7 @@ ParisSlab::~ParisSlab()
   nq_ = 0;
   npTask_ = 0;
   np_ = 0;
+  divN_ = 0;
   countStack_ = 0;
   bytes_ = 0;
 }
@@ -222,7 +234,17 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
       }
     });
 
-  CHECK(cudaMemcpy(b,a,bytes_,cudaMemcpyDeviceToDevice));
+  cufftDoubleComplex *const ac = reinterpret_cast<cufftDoubleComplex*>(a);
+  cufftDoubleComplex *const bc = reinterpret_cast<cufftDoubleComplex*>(b);
+
+  CHECK(cufftExecD2Z(r2c2_,a,bc));
+  CHECK(cudaDeviceSynchronize());
+  stamps.push_back({"2D Real-to-Complex FFT",MPI_Wtime()});
+
+  CHECK(cudaMemcpy(ac,bc,bytes_,cudaMemcpyDeviceToDevice));
+  CHECK(cufftExecZ2D(c2r2_,ac,b));
+
+  const double divN = divN_;
 
   gpuFor(
     nTasksP,nTasksQ,nsMe,npTask,nqTask,
@@ -232,21 +254,18 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
       if ((p < np) && (q < nq)) {
         const int ia = qDest+nqTask*(pDest+npTask*(s+nsTask*(idq+nTasksQ*idp)));
         const int ib = q+nq*(p+np*s);
-        a[ia] = b[ib];
+        a[ia] = divN*b[ib];
       }
     });
 
   CHECK(cudaDeviceSynchronize());
-  stamps.push_back({"Rearrange slabs locally for 3D blocks",MPI_Wtime()});
+  stamps.push_back({"2D Complex-to-Real FFT",MPI_Wtime()});
 
   MPI_Alltoall(a,countStack_,MPI_DOUBLE,b,countStack_,MPI_DOUBLE,commStack_);
   stamps.push_back({"Redistribute slabs to 3D blocks",MPI_Wtime()});
 }
  
 #if 0
-  cufftDoubleComplex *const ac = reinterpret_cast<cufftDoubleComplex*>(a);
-  cufftDoubleComplex *const bc = reinterpret_cast<cufftDoubleComplex*>(b);
-
   const int nTasksP = nTasksP_;
   const int nTasksQ = nTasksQ_;
   const int np = np_;
