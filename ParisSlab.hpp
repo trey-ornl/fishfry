@@ -47,4 +47,12 @@ class ParisSlab {
     long bytes_;
     MPI_Comm commStack_;
     int countStack_;
+    int np_;
+    int npTask_;
+    int nq_;
+    int nqTask_;
+    int nsMe_;
+    int nsTask_;
+    int nTasksP_;
+    int nTasksQ_;
 };

@@ -5,12 +5,20 @@
 #include <climits>
 #include <cmath>
 
-__host__ __device__ static inline double sqr(const double x) { return x*x; }
+__attribute__((unused)) __host__ __device__ static inline double sqr(const double x) { return x*x; }
 
 ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], const int m[3], const int id[3]):
   bytes_(0),
   commStack_(MPI_COMM_NULL),
-  countStack_(0)
+  countStack_(0),
+  np_(0),
+  npTask_(0),
+  nq_(0),
+  nqTask_(0),
+  nsMe_(0),
+  nsTask_(0),
+  nTasksP_(0),
+  nTasksQ_(0)
 {
   const int nTasksI = m[0];
   const int nTasksJ = m[1];
@@ -36,28 +44,33 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   const int idp = idj;
   const int idq = idk;
 
-  const int nTasksP = nTasksJ;
-  const int nTasksQ = nTasksK;
+  nTasksP_ = nTasksJ;
+  nTasksQ_ = nTasksK;
 
   const int color = idStack;
-  const int key = idq+nTasksQ*idp;
+  const int key = idq+nTasksQ_*idp;
   MPI_Comm_split(MPI_COMM_WORLD,color,key,&commStack_);
   int nTasksStack = 0;
   MPI_Comm_size(commStack_,&nTasksStack);
-  assert(nTasksStack == nTasksP*nTasksQ);
+  assert(nTasksStack == nTasksP_*nTasksQ_);
 
-  const int np = nj;
-  const int npTask = njTask;
-  const int nq = nk;
-  const int nqTask = nkTask;
+  np_ = nj;
+  npTask_ = njTask;
+  nq_ = nk;
+  nqTask_ = nkTask;
   const int nsStack = niTask;
-  const int nsTask = (nsStack+nTasksStack-1)/nTasksStack;
-  countStack_ = nsTask*npTask*nqTask;
+  nsTask_ = (nsStack+nTasksStack-1)/nTasksStack;
+  countStack_ = nsTask_*npTask_*nqTask_;
   const long nspqTask = long(countStack_)*long(nTasksStack);
   assert(nspqTask >= nijkTask);
-
-  assert(nspqTask >= long(nsTask)*long(np)*long(nq));
+  assert(nspqTask >= long(nsTask_)*long(np_)*long(nq_));
   nMaxTask = std::max(nMaxTask,nspqTask);
+
+  int ids = MPI_PROC_NULL;
+  MPI_Comm_rank(commStack_,&ids);
+  const int sLo = nsTask_*ids;
+  const int sHi = std::min(nsStack,sLo+nsTask_);
+  nsMe_ = std::max(0,sHi-sLo);
 
   assert(nMaxTask <= long(INT_MAX));
   bytes_ = nMaxTask*sizeof(double);
@@ -66,6 +79,15 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
 ParisSlab::~ParisSlab()
 {
   MPI_Comm_free(&commStack_);
+
+  nTasksQ_ = 0;
+  nTasksP_ = 0;
+  nsTask_ = 0;
+  nsMe_ = 0;
+  nqTask_ = 0;
+  nq_ = 0;
+  npTask_ = 0;
+  np_ = 0;
   countStack_ = 0;
   bytes_ = 0;
 }
@@ -177,14 +199,48 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
   double *const b = potential;
 
   MPI_Alltoall(a,countStack_,MPI_DOUBLE,b,countStack_,MPI_DOUBLE,commStack_);
-  stamps.push_back({"Redistribute 3D blocks to YZ slabs",MPI_Wtime()});
+  stamps.push_back({"Redistribute 3D blocks to slabs",MPI_Wtime()});
 
-  CHECK(cudaMemcpy(a,b,bytes_,cudaMemcpyDeviceToDevice));
+  const int np = np_;
+  const int npTask = npTask_;
+  const int nq = nq_;
+  const int nqTask = nqTask_;
+  const int nsMe = nsMe_;
+  const int nsTask = nsTask_;
+  const int nTasksP = nTasksP_;
+  const int nTasksQ = nTasksQ_;
+
+  gpuFor(
+    nsMe,nTasksP,npTask,nTasksQ,nqTask,
+    GPU_LAMBDA(const int s, const int idp, const int pSrc, const int idq, const int qSrc) {
+      const int p = pSrc+npTask*idp;
+      const int q = qSrc+nqTask*idq;
+      if ((p < np) && (q < nq)) {
+        const int ia = q+nq*(p+np*s);
+        const int ib = qSrc+nqTask*(pSrc+npTask*(s+nsTask*(idq+nTasksQ*idp)));
+        a[ia] = b[ib];
+      }
+    });
+
+  CHECK(cudaMemcpy(b,a,bytes_,cudaMemcpyDeviceToDevice));
+
+  gpuFor(
+    nTasksP,nTasksQ,nsMe,npTask,nqTask,
+    GPU_LAMBDA(const int idp, const int idq, const int s, const int pDest, const int qDest) {
+      const int p = pDest+npTask*idp;
+      const int q = qDest+nqTask*idq;
+      if ((p < np) && (q < nq)) {
+        const int ia = qDest+nqTask*(pDest+npTask*(s+nsTask*(idq+nTasksQ*idp)));
+        const int ib = q+nq*(p+np*s);
+        a[ia] = b[ib];
+      }
+    });
+
   CHECK(cudaDeviceSynchronize());
-  stamps.push_back({"Copy",MPI_Wtime()});
+  stamps.push_back({"Rearrange slabs locally for 3D blocks",MPI_Wtime()});
 
   MPI_Alltoall(a,countStack_,MPI_DOUBLE,b,countStack_,MPI_DOUBLE,commStack_);
-  stamps.push_back({"Redistribute YZ slabs to 3D blocks",MPI_Wtime()});
+  stamps.push_back({"Redistribute slabs to 3D blocks",MPI_Wtime()});
 }
  
 #if 0
