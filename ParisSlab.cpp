@@ -241,6 +241,7 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
   CHECK(cudaDeviceSynchronize());
   stamps.push_back({"2D Real-to-Complex FFT",MPI_Wtime()});
 
+  //CHECK(cudaMemcpy(b,a,bytes_,cudaMemcpyDeviceToDevice));
   CHECK(cudaMemcpy(ac,bc,bytes_,cudaMemcpyDeviceToDevice));
   CHECK(cufftExecZ2D(c2r2_,ac,b));
 
