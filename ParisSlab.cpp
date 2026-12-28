@@ -10,7 +10,9 @@ __attribute__((unused)) __host__ __device__ static inline double sqr(const doubl
 ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], const int m[3], const int id[3]):
   bytes_(0),
   commStack_(MPI_COMM_NULL),
+  commStrips_(MPI_COMM_NULL),
   countStack_(0),
+  countStrips_(0),
   divN_(0),
   nh_(0),
   np_(0),
@@ -49,9 +51,11 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   nTasksP_ = nTasksJ;
   nTasksQ_ = nTasksK;
 
-  const int color = idStack;
-  const int key = idq+nTasksQ_*idp;
-  MPI_Comm_split(MPI_COMM_WORLD,color,key,&commStack_);
+  {
+    const int color = idStack;
+    const int key = idq+nTasksQ_*idp;
+    MPI_Comm_split(MPI_COMM_WORLD,color,key,&commStack_);
+  }
   int nTasksStack = 0;
   MPI_Comm_size(commStack_,&nTasksStack);
   assert(nTasksStack == nTasksP_*nTasksQ_);
@@ -82,12 +86,25 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   const long nsphTask = long(nsTask_)*long(np_)*long(2*nh_);
   nMaxTask = std::max(nMaxTask,nsphTask);
 
+  {
+    const int key = ids+nTasksStack*idStack;
+    MPI_Comm_split(MPI_COMM_WORLD,0,key,&commStrips_);
+  }
+  int nTasks = 0;
+  MPI_Comm_size(commStrips_,&nTasks);
+  assert(nTasks == nTasksI*nTasksJ*nTasksK);
+  const int nph = np_*nh_;
+  const int nphTask = (nph+nTasks-1)/nTasks;
+  countStrips_ = 2*nphTask*nsTask_;
+  nMaxTask = std::max(nMaxTask,long(countStrips_)*long(nTasks));
+
   assert(nMaxTask <= long(INT_MAX));
   bytes_ = nMaxTask*sizeof(double);
 }
 
 ParisSlab::~ParisSlab()
 {
+  MPI_Comm_free(&commStrips_);
   CHECK(cufftDestroy(c2r2_));
   CHECK(cufftDestroy(r2c2_));
   MPI_Comm_free(&commStack_);
@@ -100,14 +117,16 @@ ParisSlab::~ParisSlab()
   nq_ = 0;
   npTask_ = 0;
   np_ = 0;
+  nh_ = 0;
   divN_ = 0;
+  countStrips_ = 0;
   countStack_ = 0;
   bytes_ = 0;
 }
 
 #if 0
   commStack_(MPI_COMM_NULL),
-  countPencils_(0),
+  countStrips_(0),
   countStack_(0),
   nh_(0),
   np_(0),
@@ -172,8 +191,8 @@ ParisSlab::~ParisSlab()
   assert(nTasks == nStacks_*nTasksStack_);
   const int nph = np_*nh_;
   nphTask_ = (nph+nTasks-1)/nTasks;
-  countPencils_ = 2*nphTask*nsTask;
-  const long nphsTask = long(countPencils_)*long(nTasks);
+  countStrips_ = 2*nphTask*nsTask;
+  const long nphsTask = long(countStrips_)*long(nTasks);
   nMaxTask = std::max(nMaxTask,nphsTask);
 
   int idw = MPI_PROC_NULL;
@@ -253,7 +272,12 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
   CHECK(cudaDeviceSynchronize());
   stamps.push_back({"2D Real-to-Complex FFT",MPI_Wtime()});
 
-  CHECK(cudaMemcpy(bc,ac,bytes_,cudaMemcpyDeviceToDevice));
+  MPI_Alltoall(ac,countStrips_,MPI_DOUBLE,bc,countStrips_,MPI_DOUBLE,commStrips_);
+  stamps.push_back({"Redistribute slabs to strips",MPI_Wtime()});
+  CHECK(cudaMemcpy(ac,bc,bytes_,cudaMemcpyDeviceToDevice));
+  CHECK(cudaDeviceSynchronize());
+  MPI_Alltoall(ac,countStrips_,MPI_DOUBLE,bc,countStrips_,MPI_DOUBLE,commStrips_);
+  stamps.push_back({"Redistribute strips to slabs",MPI_Wtime()});
 
   gpuFor(
     nsMe,np,nh,
@@ -322,7 +346,7 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
   CHECK(cudaDeviceSynchronize());
   stamps.push_back({"Real-to-complex 2D FFT",MPI_Wtime()});
 
-  MPI_Alltoall(a,countPencils_,MPI_DOUBLE,b,countPencils_,MPI_DOUBLE,MPI_COMM_WORLD);
+  MPI_Alltoall(a,countStrips_,MPI_DOUBLE,b,countStrips_,MPI_DOUBLE,MPI_COMM_WORLD);
   stamps.push_back({"Redistribute 2D slabs to 1D pencils",MPI_Wtime()});
 
   const int nphMe = nphMe_;

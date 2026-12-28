@@ -46,7 +46,9 @@ class ParisSlab {
   private:
     long bytes_;
     MPI_Comm commStack_;
+    MPI_Comm commStrips_;
     int countStack_;
+    int countStrips_;
     cufftHandle c2r2_;
     double divN_;
     int nh_;
