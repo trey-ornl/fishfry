@@ -190,7 +190,8 @@ class FishFry
 
         std::vector<TimeStamp> stamps;
         poisson_->solve(bytes_,f_,phi_,stamps);
-        const double time = stamps.back().second-stamps.front().second;
+        double time = 0;
+        if (!stamps.empty()) time = stamps.back().second-stamps.front().second;
         if (i == 0) {
           totalStamps = stamps;
           for (unsigned j = 0; j < stamps.size(); j++) totalStamps.at(j).second = 0;
