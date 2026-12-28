@@ -49,6 +49,7 @@ class ParisSlab {
     int countStack_;
     cufftHandle c2r2_;
     double divN_;
+    int nh_;
     int np_;
     int npTask_;
     int nq_;

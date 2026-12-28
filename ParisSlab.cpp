@@ -12,6 +12,7 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   commStack_(MPI_COMM_NULL),
   countStack_(0),
   divN_(0),
+  nh_(0),
   np_(0),
   npTask_(0),
   nq_(0),
@@ -77,8 +78,8 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   int nr[2] = {np_,nq_};
   CHECK(cufftPlanMany(&r2c2_,2,nr,0,0,0,0,0,0,CUFFT_D2Z,nsMe_));
   CHECK(cufftPlanMany(&c2r2_,2,nr,0,0,0,0,0,0,CUFFT_Z2D,nsMe_));
-  const int nh = nq_/2+1;
-  const long nsphTask = long(nsTask_)*long(np_)*long(2*nh);
+  nh_ = nq_/2+1;
+  const long nsphTask = long(nsTask_)*long(np_)*long(2*nh_);
   nMaxTask = std::max(nMaxTask,nsphTask);
 
   assert(nMaxTask <= long(INT_MAX));
@@ -238,11 +239,30 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
   cufftDoubleComplex *const bc = reinterpret_cast<cufftDoubleComplex*>(b);
 
   CHECK(cufftExecD2Z(r2c2_,a,bc));
+
+  const int nh = nh_;
+
+  gpuFor(
+    np,nh,nsMe,
+    GPU_LAMBDA(const int p, const int h, const int s) {
+      const int ia = s+nsTask*(h+nh*p);
+      const int ib = h+nh*(p+np*s);
+      ac[ia] = bc[ib];
+    });
+
   CHECK(cudaDeviceSynchronize());
   stamps.push_back({"2D Real-to-Complex FFT",MPI_Wtime()});
 
-  //CHECK(cudaMemcpy(b,a,bytes_,cudaMemcpyDeviceToDevice));
-  CHECK(cudaMemcpy(ac,bc,bytes_,cudaMemcpyDeviceToDevice));
+  CHECK(cudaMemcpy(bc,ac,bytes_,cudaMemcpyDeviceToDevice));
+
+  gpuFor(
+    nsMe,np,nh,
+    GPU_LAMBDA(const int s, const int p, const int h) {
+      const int ia = h+nh*(p+np*s);
+      const int ib = s+nsTask*(h+nh*p);
+      ac[ia] = bc[ib];
+    });
+
   CHECK(cufftExecZ2D(c2r2_,ac,b));
 
   const double divN = divN_;
