@@ -1,5 +1,12 @@
 #include "FishFry.hpp"
+
+#ifdef PARIS_SLAB
 #include "ParisSlab.hpp"
+#define SOLVER ParisSlab
+#else
+#include "ParisPencil.hpp"
+#define SOLVER ParisPencil
+#endif
 
 int main(int argc, char **argv)
 {
@@ -48,7 +55,7 @@ int main(int argc, char **argv)
     MPI_Barrier(MPI_COMM_WORLD);
   }
 
-  FishFry<ParisSlab>(nTasks,nPoints).run(nIters);
+  FishFry<SOLVER>(nTasks,nPoints).run(nIters);
   MPI_Finalize();
   return 0;
 }
