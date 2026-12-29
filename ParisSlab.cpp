@@ -85,7 +85,7 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   const int sHi = std::min(nsStack_,sLo+nsTask_);
   nsMe_ = std::max(0,sHi-sLo);
 
-  divN_ = 1.0/(double(np_)*double(nq_));
+  divN_ = 1.0/(double(np_)*double(nq_)*double(ns_));
   int nr[2] = {np_,nq_};
   CHECK(cufftPlanMany(&r2c2_,2,nr,0,0,0,0,0,0,CUFFT_D2Z,nsMe_));
   CHECK(cufftPlanMany(&c2r2_,2,nr,0,0,0,0,0,0,CUFFT_Z2D,nsMe_));
@@ -114,6 +114,7 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
   const int phLo = idph*nphTask_;
   const int phHi = std::min(nph,phLo+nphTask_);
   nphMe_ = std::max(0,phHi-phLo);
+  CHECK(cufftPlanMany(&c2c_,1,&ns_,0,0,0,0,0,0,CUFFT_Z2Z,nphMe_));
 
   assert(nMaxTask <= long(INT_MAX));
   bytes_ = nMaxTask*sizeof(double);
@@ -121,6 +122,7 @@ ParisSlab::ParisSlab(const int n[3], const double lo[3], const double hi[3], con
 
 ParisSlab::~ParisSlab()
 {
+  CHECK(cufftDestroy(c2c_));
   MPI_Comm_free(&commStrips_);
   CHECK(cufftDestroy(c2r2_));
   CHECK(cufftDestroy(r2c2_));
@@ -316,7 +318,11 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
         ac[ia] = bc[ib];
       }
     });
-  CHECK(cudaMemcpy(bc,ac,bytes_,cudaMemcpyDeviceToDevice));
+
+  CHECK(cufftExecZ2Z(c2c_,ac,bc,CUFFT_FORWARD));
+  CHECK(cudaMemcpy(ac,bc,bytes_,cudaMemcpyDeviceToDevice));
+  CHECK(cufftExecZ2Z(c2c_,ac,bc,CUFFT_INVERSE));
+
   gpuFor(
     nStacks,nTasksStack,nphMe,nsTask,
     GPU_LAMBDA(const int stack, const int idStack, const int ph, const int sTask) {
@@ -329,7 +335,7 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
       }
     });
   CHECK(cudaDeviceSynchronize());
-  stamps.push_back({"Rearrange contiguous in slab dimension",MPI_Wtime()});
+  stamps.push_back({"1D complex-to-complex FFTs",MPI_Wtime()});
 
   MPI_Alltoall(ac,countStrips_,MPI_DOUBLE,bc,countStrips_,MPI_DOUBLE,commStrips_);
   stamps.push_back({"Redistribute strips to slabs",MPI_Wtime()});
