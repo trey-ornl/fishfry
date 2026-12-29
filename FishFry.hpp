@@ -209,6 +209,11 @@ class FishFry
         scales_[2] = 1.0/allDiffs[2];
       }
       stamps.push_back({"Solution initialization",MPI_Wtime()});
+
+      if (rank_ == 0) {
+        printf("poisson->bytes() = %lu\n",bytes_);
+        fflush(stdout);
+      }
       print("Initialization Times (s)",stamps,rank_,size_,1);
     }
 
