@@ -309,7 +309,7 @@ void ParisSlab::solve(const size_t bytes, double *const density, double *const p
     });
 
   CHECK(cudaDeviceSynchronize());
-  stamps.push_back({"2D Complex-to-Real FFT",MPI_Wtime()});
+  stamps.push_back({"2D Complex-to-Real FFT and normalize",MPI_Wtime()});
 
   MPI_Alltoall(a,countStack_,MPI_DOUBLE,b,countStack_,MPI_DOUBLE,commStack_);
   stamps.push_back({"Redistribute slabs to 3D blocks",MPI_Wtime()});
