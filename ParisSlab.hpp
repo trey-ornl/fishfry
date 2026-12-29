@@ -53,12 +53,18 @@ class ParisSlab {
     double divN_;
     int nh_;
     int np_;
+    int nphMe_;
+    int nphTask_;
     int npTask_;
     int nq_;
     int nqTask_;
+    int ns_;
     int nsMe_;
+    int nsStack_;
+    int nStacks_;
     int nsTask_;
     int nTasksP_;
     int nTasksQ_;
+    int nTasksStack_;
     cufftHandle r2c2_;
 };
