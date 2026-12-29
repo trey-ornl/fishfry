@@ -73,25 +73,25 @@ __global__ static void diff(const int nj, const int nk, const int niMe, const in
     const double sx = sin(x);
     const double ex = exp(sx);
     const double px = cx*ex;
-    const double dpx = -ex*sx*cx*(sx+3.0);
+    //const double dpx = -ex*sx*cx*(sx+3.0);
 
     const double y = yLo+j*dy;
     const double cy = cos(y);
     const double sy = sin(y);
     const double ey = exp(cy);
     const double py = sy*ey;
-    const double dpy = sy*ey*(sy*sy-3.0*cy-1.0);
+    //const double dpy = sy*ey*(sy*sy-3.0*cy-1.0);
 
     const double z = zLo+k*dz;
     const double cz = cos(z);
     const double ez = exp(cz);
     const double pz = cz*ez;
-    const double sz = sin(z);
-    const double dpz = ez*(3.0*sz*sz-cz*cz*cz-1.0);
+    //const double sz = sin(z);
+    //const double dpz = ez*(3.0*sz*sz-cz*cz*cz-1.0);
 
     const int ijk = (i*nj+j)*nk+k;
-    //const double dPhi = fabs(px*py*pz-phi[ijk]);
-    const double dPhi = fabs(px*py*dpz+px*dpy*pz+dpx*py*pz-phi[ijk]);
+    const double dPhi = fabs(px*py*pz-phi[ijk]);
+    //const double dPhi = fabs(px*py*dpz+px*dpy*pz+dpx*py*pz-phi[ijk]);
 
     atomicAdd(&shared[0],dPhi);
     atomicAdd(shared+1,dPhi*dPhi);

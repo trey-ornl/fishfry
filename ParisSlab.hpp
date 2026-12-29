@@ -51,6 +51,9 @@ class ParisSlab {
     MPI_Comm commStrips_;
     int countStack_;
     int countStrips_;
+    double ddh_;
+    double ddp_;
+    double dds_;
     double divN_;
     int nh_;
     int np_;
@@ -67,5 +70,6 @@ class ParisSlab {
     int nTasksP_;
     int nTasksQ_;
     int nTasksStack_;
+    int phLo_;
     cufftHandle r2c2_;
 };
