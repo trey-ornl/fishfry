@@ -22,3 +22,8 @@ The benchmark takes six or seven arguments as input:
 * the number of MPI tasks in each dimension,
 * the number of points in each dimension,
 * and, optionally, the number of runs of the benchmark, where the default is 1.
+
+Current solvers include the following.
+* `ParisPencil`: Based on the solver in [Cholla](https://github.com/cholla-hydro/cholla). It uses 2D pencil distributions along each dimension.
+* `ParisSlab`: Derived from `ParisPencil`, but with a 1D-slab decomposition for two FFT dimensions, and a linearized decomposition of the two parallel dimensions for the remaining 1D FFTs. It requires fewer communication steps than `ParisPencil`, but it scales to fewer parallel processes.
+
