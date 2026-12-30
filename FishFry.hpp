@@ -73,20 +73,25 @@ __global__ static void diff(const int nj, const int nk, const int niMe, const in
     const double sx = sin(x);
     const double ex = exp(sx);
     const double px = cx*ex;
+    //const double dpx = -ex*sx*cx*(sx+3.0);
 
     const double y = yLo+j*dy;
     const double cy = cos(y);
     const double sy = sin(y);
     const double ey = exp(cy);
     const double py = sy*ey;
+    //const double dpy = sy*ey*(sy*sy-3.0*cy-1.0);
 
     const double z = zLo+k*dz;
     const double cz = cos(z);
     const double ez = exp(cz);
     const double pz = cz*ez;
+    //const double sz = sin(z);
+    //const double dpz = ez*(3.0*sz*sz-cz*cz*cz-1.0);
 
     const int ijk = (i*nj+j)*nk+k;
     const double dPhi = fabs(px*py*pz-phi[ijk]);
+    //const double dPhi = fabs(px*py*dpz+px*dpy*pz+dpx*py*pz-phi[ijk]);
 
     atomicAdd(&shared[0],dPhi);
     atomicAdd(shared+1,dPhi*dPhi);
@@ -97,6 +102,33 @@ __global__ static void diff(const int nj, const int nk, const int niMe, const in
     atomicAdd(diffs,shared[0]);
     atomicAdd(diffs+1,shared[1]);
     atomicMax(diffs+2,shared[2]);
+  }
+}
+
+static void print(const char *const msg, const std::vector<TimeStamp> &stamps, const int rank, const int size, const int nIters)
+{
+  if (rank == 0) {
+    printf("\n%s\n",msg);
+    printf("Min Rank   | Avg Rank   | Max Rank   (%%Total) | Phase\n");
+    printf("--------------------------------------------------------\n");
+  }
+  const double perSize = 1.0/double(size);
+  const double perIter = 1.0/double(nIters);
+  double percent, t, tMax, tMin, tSum;
+  for (unsigned i = 0; i < stamps.size(); i++) {
+    const double dt = (i == 0) ? stamps.back().second-stamps.front().second : stamps[i].second-stamps[i-1].second;
+    t = perIter*dt;
+    MPI_Reduce(&t,&tMax,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD);
+    MPI_Reduce(&t,&tMin,1,MPI_DOUBLE,MPI_MIN,0,MPI_COMM_WORLD);
+    MPI_Reduce(&t,&tSum,1,MPI_DOUBLE,MPI_SUM,0,MPI_COMM_WORLD);
+    if (i == 0) percent = 100.0/tMax;
+    if (rank == 0) {
+      printf("%10.4e | %10.4e | %10.4e (%5.1f%%) | %s\n",tMin,tSum*perSize,tMax,tMax*percent,stamps[i].first.c_str());
+    }
+  }
+  if (rank == 0) {
+    printf("\n");
+    fflush(stdout);
   }
 }
 
@@ -114,25 +146,32 @@ class FishFry
       nk_((nPoints[2]+nTasks[2]-1)/nTasks[2]),
       nb_((nk_+nt_.x-1)/nt_.x,(nj_+nt_.y-1)/nt_.y,(ni_+nt_.z-1)/nt_.z),
       totalPoints_(double(nPoints[0])*double(nPoints[1])*double(nPoints[2])),
-      rank_(MPI_PROC_NULL),
+      rank_(MPI_PROC_NULL),size_(0),
       xLo_(0.0), yLo_(0.0), zLo_(0.0),
       bytes_(0),
       f_(nullptr), phi_(nullptr), diffs_(nullptr),
       scales_{0.0,0.0,0.0}
     {
-      int size = 0;
-      MPI_Comm_size(MPI_COMM_WORLD,&size);
-      assert(size == nTasks[0]*nTasks[1]*nTasks[2]);
+      MPI_Comm_size(MPI_COMM_WORLD,&size_);
+      assert(size_ == nTasks[0]*nTasks[1]*nTasks[2]);
 
       MPI_Comm_rank(MPI_COMM_WORLD,&rank_);
       if (rank_ == 0) {
         printf("FishFry<%s>: %dx%dx%d points over %dx%dx%d MPI processes\n",typeid(*poisson_).name(),nPoints[0],nPoints[1],nPoints[2],nTasks[0],nTasks[1],nTasks[2]);
         fflush(stdout);
       }
+
+      std::vector<TimeStamp> stamps;
+      stamps.push_back({"Total",MPI_Wtime()});
+      CHECK(cudaDeviceSynchronize());
+      stamps.push_back({"Device synchronization",MPI_Wtime()});
+
       const int id[] = { rank_/(nTasks[1]*nTasks[2]), (rank_/nTasks[2])%nTasks[1], rank_%nTasks[2] };
       const double lo[] = { -M_PI, -M_PI, -M_PI };
       const double hi[] = { M_PI-dx_, M_PI-dy_, M_PI-dz_ };
       poisson_.reset(new P(nPoints,lo,hi,nTasks,id));
+      CHECK(cudaDeviceSynchronize());
+      stamps.push_back({"Solver construction",MPI_Wtime()});
 
       xLo_ = lo[0]+id[0]*ni_*dx_;
       yLo_ = lo[1]+id[1]*nj_*dy_;
@@ -169,6 +208,13 @@ class FishFry
         scales_[1] = 1.0/allDiffs[1];
         scales_[2] = 1.0/allDiffs[2];
       }
+      stamps.push_back({"Solution initialization",MPI_Wtime()});
+
+      if (rank_ == 0) {
+        printf("poisson->bytes() = %lu\n",bytes_);
+        fflush(stdout);
+      }
+      print("Initialization Times (s)",stamps,rank_,size_,1);
     }
 
     ~FishFry()
@@ -214,31 +260,7 @@ class FishFry
           fflush(stdout);
         }
       }
-
-      if (rank_ == 0) {
-        printf("\nTimes Averaged across Iterations\n");
-        printf("Min Rank   | Avg Rank   | Max Rank   (%%Total) | Phase\n");
-        printf("--------------------------------------------------------\n");
-      }
-
-      int size = 0;
-      MPI_Comm_size(MPI_COMM_WORLD,&size);
-      const double perSize = 1.0/double(size);
-
-      const double perIter = 1.0/double(nIters);
-      double percent, t, tMax, tMin, tSum;
-      for (unsigned i = 0; i < totalStamps.size(); i++) {
-        const double dt = (i == 0) ? totalStamps.back().second-totalStamps.front().second : totalStamps[i].second-totalStamps[i-1].second;
-        t = perIter*dt;
-        MPI_Reduce(&t,&tMax,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD);
-        MPI_Reduce(&t,&tMin,1,MPI_DOUBLE,MPI_MIN,0,MPI_COMM_WORLD);
-        MPI_Reduce(&t,&tSum,1,MPI_DOUBLE,MPI_SUM,0,MPI_COMM_WORLD);
-        if (i == 0) percent = 100.0/tMax;
-        if (rank_ == 0) {
-          printf("%10.4e | %10.4e | %10.4e (%5.1f%%) | %s\n",tMin,tSum*perSize,tMax,tMax*percent,totalStamps[i].first.c_str());
-        }
-      }
-      if (rank_ == 0) fflush(stdout);
+      print("Times (s) Averaged across Iterations",totalStamps,rank_,size_,nIters);
     }
 
   protected:
@@ -247,7 +269,7 @@ class FishFry
     int ni_,nj_,nk_;
     dim3 nb_;
     double totalPoints_;
-    int rank_;
+    int rank_,size_;
     std::unique_ptr<P> poisson_;
     int niMe_,njMe_,nkMe_;
     double xLo_,yLo_,zLo_;

@@ -1,4 +1,5 @@
 #!/bin/bash
+module load cpe/26.03
 module load rocm
 module load craype-accel-amd-gfx90a
 module -t list
@@ -10,5 +11,8 @@ export MPICH_VERSION_DISPLAY=1
 TPN=8
 TASKS=$(( $1 * $2 * $3 ))
 NODES=$(( ( TASKS + TPN - 1 ) / TPN ))
-ldd ./fishfry
-srun -u -n ${TASKS} -N ${NODES} --gpus-per-node=8 --gpu-bind=closest --exclusive -t 5:00 ./fishfry $1 $2 $3 $4 $5 $6 $7
+rm -f core gpucore.[0-9]*
+ldd ./fishfry-pencils
+srun -u -n ${TASKS} -N ${NODES} --gpus-per-node=8 --gpu-bind=closest --exclusive -t 5:00 ./fishfry-pencils $1 $2 $3 $4 $5 $6 $7
+ldd ./fishfry-slabs
+srun -u -n ${TASKS} -N ${NODES} --gpus-per-node=8 --gpu-bind=closest --exclusive -t 5:00 ./fishfry-slabs $1 $2 $3 $4 $5 $6 $7

@@ -20,7 +20,7 @@ ParisPencil::ParisPencil(const int n[3], const double lo[3], const double hi[3],
   nj_(n[1]),
   nk_(n[2])
 {
-    // Pencil sub-decomposition within a 3D block
+  // Pencil sub-decomposition within a 3D block
   mq_ = int(round(sqrt(mk_)));
   while (mk_%mq_) mq_--;
   mp_ = mk_/mq_;
