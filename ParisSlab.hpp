@@ -44,32 +44,32 @@ class ParisSlab {
     void solve(size_t bytes, double *density, double *potential, std::vector<TimeStamp> &stamps) const;
 
   private:
-    long bytes_;
-    cufftHandle c2c_;
-    cufftHandle c2r2_;
-    MPI_Comm commStack_;
-    MPI_Comm commStrips_;
-    int countStack_;
-    int countStrips_;
-    double ddh_;
-    double ddp_;
-    double dds_;
-    double divN_;
-    int nh_;
-    int np_;
-    int nphMe_;
-    int nphTask_;
-    int npTask_;
-    int nq_;
-    int nqTask_;
-    int ns_;
-    int nsMe_;
-    int nsStack_;
-    int nStacks_;
-    int nsTask_;
-    int nTasksP_;
-    int nTasksQ_;
-    int nTasksStack_;
-    int phLo_;
-    cufftHandle r2c2_;
+    size_t bytes_; //!< Max local bytes needed for argument arrays
+    cufftHandle c2c_; //!< Object for batched 1D complex foward and inverse FFTs
+    cufftHandle c2r2_; //!< Object for batched 2D complex-to-real FFTs
+    MPI_Comm commStack_; //!< Subcommunicator for plane of 3D blocks <-> stack of 2D slabs
+    MPI_Comm commStrips_; //!< Reordered MPI_COMM_WORLD for slabs <-> columns
+    int countStack_; //!< `count` argument for MPI_Alltoall over `commStack_`
+    int countStrips_; //!< `count` arugment for MPI_Alltoall over `commStrips_`
+    double ddh_; //!< Frequency-independent term for compressed dimension of Poisson solve
+    double ddp_; //!< Frequency-independent term for middle dimension of Poisson solve
+    double dds_; //!< Frequency-independent term for column dimension of Poisson solve
+    double divN_; //!< Normalization factor for 3D FFTs
+    int nh_; //!< Global number of complex points in fastest dimension
+    int np_; //!< Global number of points in middle dimension
+    int nphMe_; //!< Actual local number of columns in linearized 2D decomposition
+    int nphTask_; //!< Max local number of columns in linearized 2D decomposition
+    int npTask_; //!< Max local number of points in middle dimension
+    int nq_; //!< Global number of points in slowest dimension
+    int nqTask_; //!< Max local number of points in slowest dimension
+    int ns_; //!< Global number of points in column dimension
+    int nsMe_; //!< Actual local number of points in column dimension
+    int nsStack_; //!< Max points in column dimension across slabs within `commStack_`
+    int nStacks_; //!< Number of stacks of slabs in column dimension
+    int nsTask_; //!< Max local number of points in column dimension
+    int nTasksP_; //!< Number of MPI tasks in middle dimension
+    int nTasksQ_; //!< Number of MPI tasks in slowest dimension
+    int nTasksStack_; //!< Number of MPI tasks within a stack of slabs
+    int phLo_; //!< Local starting linearized index for columns within 2D slab
+    cufftHandle r2c2_; //!< Object for batched 2D real-to-complex FFTs
 };

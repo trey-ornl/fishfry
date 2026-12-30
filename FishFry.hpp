@@ -260,7 +260,7 @@ class FishFry
           fflush(stdout);
         }
       }
-      print("Times Averaged across Iterations",totalStamps,rank_,size_,nIters);
+      print("Times (s) Averaged across Iterations",totalStamps,rank_,size_,nIters);
     }
 
   protected:
